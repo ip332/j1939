@@ -240,3 +240,10 @@ introduced here. Quality, timestamp adapters, latest storage and concurrent queu
 need separate policy and tests. Existing adjacent-message legacy parser assertion
 and seven legacy C++ UBSan findings remain separate follow-ups; the wider host
 suite is not claimed sanitizer-clean.
+
+## Complete usage guide
+
+See [DBC-to-update usage guide](USAGE.md) and its runnable policy-enforcing C
+example for generated IDs, bounded queues/latest storage, freshness and catalog
+handoff. It describes the current uncommitted text/admission experiment, whose
+API/ABI remain unstable.
