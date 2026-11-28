@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "rules": [
+    {"pgn": 65281, "domain": 1, "sources": [11, 62]},
+    {"pgn": 65281, "domain": 2, "sources": [11]},
+    {"pgn": 65281, "domain": 3, "sources": []},
+    {"pgn": 65282, "domain": null, "sources": "any"},
+    {"pgn": 65283, "domain": 1, "sources": [255]},
+    {"pgn": 61184, "domain": 1, "sources": [11]}
+  ]
+}

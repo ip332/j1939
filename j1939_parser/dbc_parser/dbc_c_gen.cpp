@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <iomanip>
 #include <map>
 #include <locale>
 #include <set>
@@ -20,6 +21,7 @@ struct GenSignal {
 };
 
 struct GenMessage {
+    uint32_t definition_id = 0; // Host-only provenance of the canonical row.
     std::string name;
     uint32_t pgn = 0;
     uint32_t can_id = 0;
@@ -41,6 +43,22 @@ struct GroupKey {
         return key < other.key;
     }
 };
+
+// ASCII diagnostic spelling exposes distinct UTF-8 bytes even when glyphs
+// render identically (NFC/NFD). This never transforms stored metadata text.
+std::string diagnosticText(const std::string &text) {
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out << '"';
+    for (unsigned char byte : text) {
+        if (byte == '"' || byte == '\\') out << '\\' << char(byte);
+        else if (byte < 32 || byte >= 127)
+            out << "\\x" << std::uppercase << std::hex << std::setfill('0') << std::setw(2) << unsigned(byte);
+        else out << char(byte);
+    }
+    out << '"';
+    return out.str();
+}
 
 std::string cIdent(const std::string &text) {
     std::string out;
@@ -205,6 +223,7 @@ private:
 
 GenMessage makeRow(const Message &message, const std::string &name, bool generic) {
     GenMessage row;
+    row.definition_id = message.canId();
     row.name = name;
     row.dlc = message.dlc();
     row.message_spn = message.messageSpn();
@@ -603,8 +622,32 @@ bool DbcParser::generateCOutput(std::ostream &c_out, std::ostream &h_out, bool n
                 if (s.unitsLiteral() != canonical.unitsLiteral() || s.scaleLiteral() != canonical.scaleLiteral() ||
                     s.offsetLiteral() != canonical.offsetLiteral() || s.minLiteral() != canonical.minLiteral() ||
                     s.maxLiteral() != canonical.maxLiteral()) {
-                    error = "C metadata cannot collapse distinct units/decimal text: " + message.name() + "." + s.name() +
-                        "; generate separate databases or resolve the definition conflict";
+                    const auto canonical_id = rows[index].definition_id;
+                    const auto &other = raw_messages_.at(canonical_id);
+                    const auto &other_location = model_signals_.at({canonical_id, canonical.name()});
+                    const auto &this_location = model_signals_.at({entry.first, s.name()});
+                    std::ostringstream detail;
+                    detail.imbue(std::locale::classic());
+                    detail << "C metadata cannot collapse distinct units/decimal text: "
+                        << this_location.source << ':' << this_location.line << " BO_ " << entry.first
+                        << ' ' << message.name() << '.' << s.name() << " versus "
+                        << other_location.source << ':' << other_location.line << " BO_ " << canonical_id
+                        << ' ' << other.name() << '.' << canonical.name() << ": ";
+                    bool first = true;
+                    const auto difference = [&](const char *field, const std::string &left, const std::string &right) {
+                        if (left == right) return;
+                        if (!first) detail << "; ";
+                        first = false;
+                        detail << field << ' ' << diagnosticText(left) << " versus " << diagnosticText(right);
+                    };
+                    difference("unit", s.unitsLiteral().substr(1, s.unitsLiteral().size()-2),
+                        canonical.unitsLiteral().substr(1, canonical.unitsLiteral().size()-2));
+                    difference("scale", s.scaleLiteral(), canonical.scaleLiteral());
+                    difference("offset", s.offsetLiteral(), canonical.offsetLiteral());
+                    difference("minimum", s.minLiteral(), canonical.minLiteral());
+                    difference("maximum", s.maxLiteral(), canonical.maxLiteral());
+                    detail << "; generate separate databases or resolve the definition conflict";
+                    error = detail.str();
                     return false;
                 }
                 const auto &sloc = model_signals_.at({entry.first, s.name()});
@@ -633,8 +676,10 @@ bool DbcParser::generateCOutput(std::ostream &c_out, std::ostream &h_out, bool n
     c << "/* Generated from DBC. Do not edit. */\n";
     c << "#include \"j1939_db.h\"\n\n";
     if (metadata) c << "#include \"j1939_db_metadata.h\"\n#if J1939_DB_METADATA_VERSION != 1u\n#error C metadata version mismatch\n#endif\n\n";
+    const bool byte_pool = std::any_of(blob.bytes().begin(), blob.bytes().end(),
+        [](unsigned char ch) { return ch >= 128; });
     if (!no_strings) {
-        c << "static const char " << symbol << "_strings[] = {\n";
+        c << (byte_pool ? "static const unsigned char " : "static const char ") << symbol << "_strings[] = {\n";
         if (blob.bytes().empty()) {
             c << "    0\n";
         } else {
@@ -706,7 +751,7 @@ bool DbcParser::generateCOutput(std::ostream &c_out, std::ostream &h_out, bool n
         return present ? array : std::string("0");
     };
     c << "const j1939_db_t " << symbol << "_db = {\n";
-    c << "    " << ptr(!no_strings, symbol + "_strings") << ",\n";
+    c << "    " << ptr(!no_strings, (byte_pool ? "(const char *)" : "") + symbol + "_strings") << ",\n";
     c << "    " << ptr(!rows.empty(), symbol + "_messages") << ",\n";
     c << "    " << rows.size() << "u,\n";
     c << "    " << ptr(!flat.empty(), symbol + "_signals") << ",\n";

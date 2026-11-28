@@ -52,10 +52,14 @@ Every input message must satisfy the subset; selection happens in the consumer.
 There is no option that silently drops unsupported messages. Start with small,
 explicitly curated single-frame fixtures rather than a full vendor DBC.
 
-* Printable ASCII source text, LF or CRLF, tabs/spaces between tokens; ASCII DBC
-  identifiers `[A-Za-z_][A-Za-z0-9_]*`. Quoted units, enum labels and VERSION text
-  preserve spaces and tabs. DBC backslash escapes, embedded quotes, non-ASCII and
-  multiline strings are rejected. Spacing inside bit-layout/number tuples is not
+* ASCII syntax, numeric tokens, logical source basenames, nodes and DBC
+  identifiers `[A-Za-z_][A-Za-z0-9_]*`; LF or CRLF, tabs/spaces between tokens.
+  Quoted units, inline VAL_ labels and VERSION text accept validated Unicode-scalar
+  UTF-8, preserving exact bytes, spaces and tabs without normalization or
+  transcoding. Invalid UTF-8 (including overlong forms, surrogates and values above
+  U+10FFFF), forbidden C0 controls/DEL except tab, DBC backslash escapes, embedded
+  ASCII quotes and multiline strings reject. A leading BOM is not stripped.
+  See the [experimental text policy](../experimental/signal_subscriptions/TEXT-ADMISSION.md). Spacing inside bit-layout/number tuples is not
   accepted; see the fixtures for the grammar. No C-style numeric suffixes.
 * Optional VERSION, NS_ capability-name list, empty BS_:, and BU_: node-name list.
   VERSION, nodes and namespace symbols are retained. A listed NS_ capability does

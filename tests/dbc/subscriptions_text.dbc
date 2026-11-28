@@ -1,0 +1,6 @@
+VERSION "Étalonnage 😀"
+BO_ 2566856715 Text: 8 ECU
+ SG_ Temperature : 0|16@1- (0.1,-40) [-3316.8|3236.7] "°C" ECU
+ SG_ State : 16|8@1+ (1,0) [0|255] "µm" ECU
+ SG_ Distance : 24|8@1+ (1,0) [0|255] "μm é7" ECU
+VAL_ 2566856715 State 0 "arrêt" 1 "運転😀7" ;

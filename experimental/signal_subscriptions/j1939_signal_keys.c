@@ -55,10 +55,59 @@ uint64_t j1939_key_metadata_hash(const j1939_db_metadata_t *m) {
 }
 int j1939_key_identity_equal(const j1939_key_identity_t *a,const j1939_key_identity_t *b) {
     unsigned i;if(!a || !b)return 0;
-    for(i=0;i<32;++i)if(a->catalog_sha256[i]!=b->catalog_sha256[i])return 0;
+    for(i=0;i<32;++i)if(a->catalog_sha256[i]!=b->catalog_sha256[i] || a->admission_sha256[i]!=b->admission_sha256[i])return 0;
     return a->version==b->version && a->mapping_hash==b->mapping_hash && a->source_namespace==b->source_namespace &&
         a->source_mode==b->source_mode && a->layout.domain_bits==b->layout.domain_bits &&
         a->layout.source_bits==b->layout.source_bits && a->layout.signal_bits==b->layout.signal_bits;
+}
+uint64_t j1939_key_admission_hash(const j1939_key_admission_t *p) {
+    uint64_t h=UINT64_C(14695981039346656037);uint32_t i,j;
+    if(!p || (p->count && !p->rules))return 0;
+    h=number(h,p->version);h=number(h,p->count);
+    for(i=0;i<32;++i)h=number(h,p->catalog_sha256[i]);
+    for(i=0;i<p->count;++i){const j1939_key_admission_rule_t *r=&p->rules[i];
+        h=number(h,r->pgn);h=number(h,r->domain);h=number(h,r->any_domain);
+        for(j=0;j<32;++j)h=number(h,r->allowed[j]);
+    }
+    return h;
+}
+static int admission_check(const j1939_key_admission_t *p,uint32_t domain,uint32_t pgn,uint8_t sa) {
+    uint32_t i;const j1939_key_admission_rule_t *found=NULL;
+    for(i=0;i<p->count;++i){const j1939_key_admission_rule_t *r=&p->rules[i];
+        if(r->pgn==pgn && (r->any_domain || r->domain==domain)){
+            if(found)return J1939_KEY_AMBIGUOUS;
+            found=r;
+        }
+    }
+    if(!found)return J1939_KEY_ADMISSION_MISSING;
+    return (found->allowed[sa/8] & (1u<<(sa%8))) ? 0 : J1939_KEY_ADMISSION_DENIED;
+}
+int j1939_keys_init_with_admission(j1939_key_context_t *c,const j1939_key_catalog_t *cat,
+    const uint8_t expected[32],j1939_key_layout_t l,j1939_key_source_mode_t mode,uint64_t ns,
+    const j1939_key_mapping_t *mapping,uint32_t n,j1939_sub_slot_t *slots,j1939_key_slot_t *filters,
+    uint16_t capacity,j1939_key_callback_t callback,void *user,const j1939_key_admission_t *p,
+    const uint8_t expected_policy[32]) {
+    uint32_t i,j;int status;unsigned nonzero=0;
+    if(!p)return J1939_KEY_ADMISSION_MISSING;
+    if(!cat || !expected_policy || !j1939_key_layout_valid(l) || p->version!=1 ||
+        !p->count || !p->rules)return J1939_SUB_INVALID;
+    for(i=0;i<32;++i){
+        if(p->catalog_sha256[i]!=cat->sha256[i] || p->sha256[i]!=expected_policy[i])return J1939_KEY_MISMATCH;
+        nonzero|=p->sha256[i];
+    }
+    if(!nonzero || p->rules_hash!=j1939_key_admission_hash(p))return J1939_KEY_MISMATCH;
+    for(i=0;i<p->count;++i){const j1939_key_admission_rule_t *r=&p->rules[i];
+        if(r->pgn>UINT32_C(0x1ffff) || (((r->pgn>>8)&255u)<240 && (r->pgn&255u)) ||
+            r->any_domain>1 || (r->any_domain ? r->domain!=0 : r->domain>mask(l.domain_bits)))return J1939_SUB_INVALID;
+        for(j=0;j<i;++j){const j1939_key_admission_rule_t *q=&p->rules[j];
+            if(q->pgn==r->pgn && (q->any_domain || r->any_domain || q->domain==r->domain))return J1939_KEY_AMBIGUOUS;
+        }
+    }
+    status=j1939_keys_init(c,cat,expected,l,mode,ns,mapping,n,slots,filters,capacity,callback,user);
+    if(status)return status;
+    c->admission=p;c->identity.version=J1939_KEY_ADMITTED_VERSION;
+    for(i=0;i<32;++i)c->identity.admission_sha256[i]=p->sha256[i];
+    return 0;
 }
 static int source_known(const j1939_key_context_t *c,j1939_key_filter_t f) {
     uint32_t i;if(c->identity.source_mode==J1939_KEY_SOURCE_ADDRESS)return f.any_source || f.source<=255;
@@ -166,10 +215,18 @@ int j1939_keys_process(j1939_key_context_t *c,uint32_t domain,const j1939_sub_fr
     uint32_t i,source;int found=0,result;
     if(!c || !c->catalog || !f)return J1939_SUB_INVALID;
     if(c->busy)return J1939_SUB_BUSY;
+    /* The version-2 binding remains admitted even if its borrowed policy is
+     * accidentally cleared. Never reinterpret that as legacy allow-all. */
+    if(c->identity.version==J1939_KEY_ADMITTED_VERSION && !c->admission)return J1939_KEY_ADMISSION_MISSING;
     if(domain>mask(c->identity.layout.domain_bits) || f->extended>1 ||
        f->can_id>(f->extended?UINT32_C(0x1fffffff):UINT32_C(0x7ff)) || (f->size && !f->data))return J1939_SUB_INVALID;
     if(!f->extended || f->size>8 || (f->can_id & UINT32_C(0x02000000)))return J1939_SUB_UNSUPPORTED;
     source=f->can_id & 255u;
+    if(c->admission){uint32_t pgn;
+        j1939_id_unpack(f->can_id,1,&pgn,NULL,NULL,NULL);
+        result=admission_check(c->admission,domain,pgn,(uint8_t)source);
+        if(result)return result;
+    }
     if(c->identity.source_mode==J1939_KEY_LOGICAL_ECU){
         for(i=0;i<c->mapping_count;++i)if(c->mapping[i].domain==domain && c->mapping[i].address==source){source=c->mapping[i].logical_ecu;found=1;break;}
         if(!found)return J1939_KEY_MAPPING_MISSING;

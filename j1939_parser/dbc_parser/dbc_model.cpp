@@ -59,6 +59,49 @@ std::string textString(const std::string &s) {
 }
 
 
+// Keep tokens/identifiers ASCII; only quoted descriptive text admits UTF-8.
+// No normalization/transcoding: source fingerprints and string bytes are exact.
+bool descriptiveUtf8(const std::string &line, std::string &error) {
+    bool quoted = false;
+    for (size_t i = 0; i < line.size();) {
+        const unsigned char c = static_cast<unsigned char>(line[i]);
+        if (c < 128) {
+            if ((c < 32 && c != '\t') || c == 127) {
+                std::ostringstream diagnostic;
+                diagnostic << "forbidden " << (c == 127 ? "DEL byte" : "ASCII control byte")
+                    << " 0x" << std::uppercase << std::hex << std::setfill('0') << std::setw(2) << unsigned(c)
+                    << (quoted ? " in quoted descriptive text; tab is the only permitted ASCII control byte in text"
+                               : " outside quoted descriptive text; only printable ASCII and tab are permitted outside quotes")
+                    << "; CR/LF delimit records";
+                error = diagnostic.str();
+                return false;
+            }
+            if (c == '"') quoted = !quoted;
+            ++i;
+            continue;
+        }
+        if (!quoted) { error = "only printable ASCII is supported outside quoted descriptive text"; return false; }
+        size_t length;
+        uint32_t scalar;
+        if (c >= 0xc2 && c <= 0xdf) { length = 2; scalar = c & 31u; }
+        else if (c >= 0xe0 && c <= 0xef) { length = 3; scalar = c & 15u; }
+        else if (c >= 0xf0 && c <= 0xf4) { length = 4; scalar = c & 7u; }
+        else { error = "invalid UTF-8 in quoted descriptive text"; return false; }
+        if (line.size() - i < length) { error = "truncated UTF-8 in quoted descriptive text"; return false; }
+        for (size_t j = 1; j < length; ++j) {
+            const unsigned char next = static_cast<unsigned char>(line[i+j]);
+            if ((next & 0xc0u) != 0x80u) { error = "invalid UTF-8 continuation"; return false; }
+            scalar = (scalar << 6) | (next & 63u);
+        }
+        if ((length == 3 && scalar < 0x800) || (length == 4 && scalar < 0x10000) ||
+            scalar > 0x10ffff || (scalar >= 0xd800 && scalar <= 0xdfff)) {
+            error = "non-scalar or overlong UTF-8"; return false;
+        }
+        i += length;
+    }
+    return true;
+}
+
 std::vector<std::string> words(const std::string &text, char delimiter = ' ') {
     std::vector<std::string> result;
     std::istringstream stream(text);
@@ -117,9 +160,8 @@ bool DbcParser::parseModelFile(const std::string &path) {
         while (std::getline(lines, line)) {
             ++line_number;
             if (!line.empty() && line.back() == '\r') line.pop_back();
-            for (unsigned char c : line)
-                if ((c < 32 && c != '\t') || c >= 127)
-                    return fail("only printable ASCII, tabs and CR/LF are supported");
+            std::string encoding_error;
+            if (!descriptiveUtf8(line, encoding_error)) return fail(encoding_error);
             // Normalize whitespace outside quoted strings only, for the shared legacy constructors.
             std::string normalized;
             bool quoted = false, space = false;

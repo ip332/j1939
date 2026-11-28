@@ -32,8 +32,13 @@ not proof that its semantics were preserved.
 Float-wire values, extended/nested mux, CAN FD and transport payloads, comments,
 custom attributes and other strict-model-unsupported dialect constructs reject
 in the metadata profile. They are not silently copied into integer semantics.
-The legacy parser can retain some text that the strict model does not accept;
-escaped/non-ASCII unit text is outside this metadata profile and rejects explicitly.
+Quoted units, inline VAL_ labels and VERSION text accept validated Unicode-scalar
+UTF-8 and retain exact bytes, without normalization or legacy-encoding conversion.
+Identifiers, logical source basenames, nodes, syntax and numeric tokens remain
+ASCII. Malformed UTF-8, forbidden C0 controls/DEL (tab remains permitted), embedded
+CR/LF, DBC backslash escapes and embedded ASCII quotes reject explicitly. A leading
+BOM is not stripped. See [experimental text/admission policy](../experimental/signal_subscriptions/TEXT-ADMISSION.md).
+The legacy parser can retain some text outside this strict supported subset.
 Standalone accessors contain layout in generated operations, raw/physical
 getters and enum defines; they do not provide discoverable unit/provenance or
 subscription metadata. Their full-DLC buffer preconditions remain unchanged.

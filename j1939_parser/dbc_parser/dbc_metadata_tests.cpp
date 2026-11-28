@@ -113,6 +113,14 @@ TEST_F(DbcMetadataTest, MetadataRejectsLossyCollapseAndPreservesStreams) {
         std::ostringstream c,h;std::string error;c<<"C";h<<"H";
         EXPECT_FALSE(parser.generateCOutput(c,h,false,error,true));
         EXPECT_NE(error.find("distinct units/decimal text"),std::string::npos)<<error;
+        EXPECT_NE(error.find("First.S"),std::string::npos)<<error;
+        EXPECT_NE(error.find("Second.S"),std::string::npos)<<error;
+        EXPECT_NE(error.find("BO_ 2566849547"),std::string::npos)<<error;
+        EXPECT_NE(error.find("BO_ 2566849598"),std::string::npos)<<error;
+        if(tail.find("unit B")!=std::string::npos) {
+            EXPECT_NE(error.find("unit A"),std::string::npos)<<error;
+            EXPECT_NE(error.find("unit B"),std::string::npos)<<error;
+        }
         EXPECT_EQ(c.str(),"C");EXPECT_EQ(h.str(),"H");
         std::ostringstream old_c,old_h;EXPECT_TRUE(parser.generateCOutput(old_c,old_h,false,error));
     }

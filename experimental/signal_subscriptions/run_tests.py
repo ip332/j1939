@@ -101,6 +101,7 @@ def main():
     run(cc+flags+[HERE/'latest_tests.c',HERE/'j1939_subscriptions.c',HERE/'j1939_signal_keys.c',
         HERE/'j1939_key_queue.c',HERE/'j1939_latest.c',ROOT/'j1939_parser/j1939_db.c',build/'subscriptions.c',build/'signal_keys.c']+transitions+['-o',build/'latest_tests'])
     run([build/'latest_tests'])
+    run([model_python,HERE/'text_admission_tests.py','--build-dir',build])
     print('Prototype and dashboard PASS', flush=True)
 
 if __name__ == '__main__':
