@@ -22,7 +22,7 @@ std::unique_ptr<std::ofstream> getFile(const std::string &path) {
 int main(int argc, const char* argv[]) {
     OptionsManager options;
 
-    std::vector<std::string> inputs;
+    std::vector<std::string> inputs, selections;
     std::string pgn_path;
     std::string union_path;
     std::string accessor_path;
@@ -32,6 +32,7 @@ int main(int argc, const char* argv[]) {
     bool no_strings = false;
 
     options.addOption("-in", "Full path of the input DBC file (multiple input files are supported).", &inputs);
+    options.addOption("-select", "Model only: [source.dbc:]Message[.Signal] (repeatable).", &selections);
     options.addOption("-name", "Defines variable name in the output files. By default, the first input DBC name will be used.", &var_name);
     options.addOption("-pgn_path", "Full path of the output file to store the DBC content in PGN format.", &pgn_path);
     options.addOption("-union_path", "Full path of the output file to store the DBC content in the 'union' format.", &union_path);
@@ -50,6 +51,10 @@ int main(int argc, const char* argv[]) {
         options.print();
         return 2;
     }
+    if (!selections.empty() && model_path.empty()) {
+        std::cerr << "-select requires -model_path" << std::endl;
+        return 2;
+    }
     if (!model_path.empty()) {
         if (!pgn_path.empty() || !union_path.empty() || !c_path.empty() || !accessor_path.empty() || no_strings || !var_name.empty()) {
             std::cerr << "-model_path cannot be combined with other outputs, -name or -no-strings" << std::endl;
@@ -57,7 +62,11 @@ int main(int argc, const char* argv[]) {
         }
         DbcParser model;
         model.setModelExportMode();
-        for (const auto &input : inputs) if (!model.parseFile(input)) return 4;
+        if (selections.empty()) {
+            for (const auto &input : inputs) if (!model.parseFile(input)) return 4;
+        } else if (!model.parseSelectedModel(inputs, selections)) {
+            return 4;
+        }
         std::ostringstream text;
         std::string error;
         if (!model.generateModelOutput(text, error)) {

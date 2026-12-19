@@ -72,6 +72,25 @@ std::vector<std::string> words(const std::string &text, char delimiter = ' ') {
 }
 
 bool DbcParser::parseModelFile(const std::string &path) {
+    if (model_failed_) return false;
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        model_failed_ = true;
+        std::cerr << path << ":0: model-v1: cannot open source\n";
+        return false;
+    }
+    const std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    if (input.bad()) {
+        model_failed_ = true;
+        std::cerr << path << ":0: model-v1: source read failed\n";
+        return false;
+    }
+    std::istringstream lines(bytes);
+    return parseModelSource(path, bytes, lines, nullptr);
+}
+
+bool DbcParser::parseModelSource(const std::string &path, const std::string &bytes,
+                                 std::istream &lines, const std::vector<size_t> *positions) {
     // A failure poisons this export session. Do not publish a partially parsed model.
     if (model_failed_) return false;
     size_t line_number = 0;
@@ -88,10 +107,6 @@ bool DbcParser::parseModelFile(const std::string &path) {
     if (!std::regex_match(name, std::regex("[A-Za-z0-9_.-]+\\.dbc")))
         return fail("source basename must be an ASCII logical name ending in .dbc");
     if (model_sources_.count(name)) return fail("duplicate source logical name: " + name);
-    std::ifstream input(path, std::ios::binary);
-    if (!input) return fail("cannot open source");
-    const std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-    if (input.bad()) return fail("source read failed");
     ModelSource source;
     source.name = name;
     source.bytes = bytes.size();
@@ -111,11 +126,12 @@ bool DbcParser::parseModelFile(const std::string &path) {
     std::set<std::pair<uint32_t, std::string>> enum_records;
     uint32_t current = 0;
     bool in_message = false, in_namespace = false, has_namespace = false, has_nodes = false, has_bs = false;
-    std::istringstream lines(bytes);
+    size_t index = 0;
     std::string line;
     try {
         while (std::getline(lines, line)) {
-            ++line_number;
+            ++index;
+            line_number = positions ? positions->at(index - 1) : index;
             if (!line.empty() && line.back() == '\r') line.pop_back();
             for (unsigned char c : line)
                 if ((c < 32 && c != '\t') || c >= 127)

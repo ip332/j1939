@@ -64,6 +64,8 @@ class DbcParser {
     std::map<uint32_t, ModelLocation> model_messages_;
     std::map<std::pair<uint32_t, std::string>, ModelLocation> model_signals_;
     bool parseModelFile(const std::string &path);
+    bool parseModelSource(const std::string &path, const std::string &bytes,
+                          std::istream &lines, const std::vector<size_t> *positions);
     bool validateModel(std::string &error) const;
 
     // Parses given line.
@@ -89,6 +91,8 @@ public:
     // Enable before any parseFile call. Strict single-frame subset for model v1.
     void setModelExportMode() { model_mode_ = true; }
     // Emit before removeDuplicates(); failed/legacy parses cannot be exported.
+    bool parseSelectedModel(const std::vector<std::string> &paths,
+                            const std::vector<std::string> &selections);
     bool generateModelOutput(std::ostream &out, std::string &error) const;
 
     // Collapses extended messages that share a PGN and a layout. The generic row is
