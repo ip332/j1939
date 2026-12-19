@@ -1,0 +1,11 @@
+{
+  "messages": {
+    "EngineData": {
+      "route": {"bus":"can0","id":291,"extended":false,"bytes":4},
+      "signals": {
+        "RPM": {"start":0,"width":16,"order":"little","signed":false,"scale":"0.125","offset":"0","minimum":"0","maximum":"8191.875","unit":"rpm"},
+        "Torque": {"start":16,"width":12,"order":"little","signed":true,"scale":"0.5","offset":"0","minimum":"-1024","maximum":"1023.5","unit":"Nm"}
+      }
+    }
+  }
+}
