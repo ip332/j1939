@@ -1,0 +1,37 @@
+messages {
+  key: "EngineData"
+  route {
+    bus: "can0"
+    id: 291
+    extended: false
+    bytes: 4
+  }
+  signals {
+    key: "RPM"
+    start: 0
+    width: 16
+    order: little
+    conversion {
+      signed: false
+      scale: "0.125"
+      offset: "0"
+      unit: "rpm"
+      minimum: "0"
+      maximum: "8191.875"
+    }
+  }
+  signals {
+    key: "Torque"
+    start: 16
+    width: 12
+    order: little
+    conversion {
+      signed: true
+      scale: "0.5"
+      offset: "0"
+      unit: "Nm"
+      minimum: "-1024"
+      maximum: "1023.5"
+    }
+  }
+}
