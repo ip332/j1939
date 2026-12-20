@@ -394,3 +394,38 @@ TEST_F(DbcModelTest, RejectsInvalidSelectionSessionsAndSelectors) {
     EXPECT_FALSE(duplicate.parseSelectedModel({path, path}, {"Sample"}));
     EXPECT_FALSE(missing.parseSelectedModel({path + ".missing"}, {"Sample"}));
 }
+
+TEST_F(DbcModelTest, RejectsReadableSourcesWithInvalidLogicalNames) {
+    const auto path = file(bo + sg);
+    const auto invalid = path + " invalid.dbc";
+    ASSERT_EQ(std::rename(path.c_str(), invalid.c_str()), 0);
+    paths.back() = invalid;
+    DbcParser parser;
+    parser.setModelExportMode();
+    testing::internal::CaptureStderr();
+    EXPECT_FALSE(parser.parseFile(invalid));
+    EXPECT_NE(testing::internal::GetCapturedStderr().find("source basename"), std::string::npos);
+}
+
+TEST_F(DbcModelTest, RejectsDirectoryReadsInBothImportPaths) {
+    // On Linux a directory opens successfully but fails on the first read.
+    for (bool selected : {false, true}) {
+        DbcParser parser;
+        parser.setModelExportMode();
+        testing::internal::CaptureStderr();
+        EXPECT_FALSE(selected ? parser.parseSelectedModel({"."}, {"Sample"}) : parser.parseFile("."));
+        EXPECT_NE(testing::internal::GetCapturedStderr().find("source read failed"), std::string::npos);
+        EXPECT_FALSE(parser.parseFile(file(bo + sg)));
+    }
+}
+
+TEST_F(DbcModelTest, PreservesSelectionsAcrossReadBoundaries) {
+    const auto path = file(std::string(8191, '\n') + bo + sg);
+    DbcParser parser;
+    parser.setModelExportMode();
+    ASSERT_TRUE(parser.parseSelectedModel({path}, {"Sample.S"}));
+    std::ostringstream out;
+    std::string error;
+    ASSERT_TRUE(parser.generateModelOutput(out, error)) << error;
+    EXPECT_NE(out.str().find("line: 8193"), std::string::npos);
+}

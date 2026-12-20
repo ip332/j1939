@@ -1,10 +1,10 @@
 // Index ownership before validating values. Only the strict parser interprets
 // selected declarations. All locations and fingerprints refer to the input.
 #include "dbc_parser.h"
+#include "dbc_source.h"
 
 #include <algorithm>
 #include <iostream>
-#include <iterator>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -47,8 +47,7 @@ void Source::index(const std::string &file) {
     name = path.substr(path.find_last_of("/\\") + 1);
     std::ifstream input(path, std::ios::binary);
     if (!input) fail(0, "cannot open source");
-    bytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
-    if (input.bad()) fail(0, "source read failed");
+    if (!dbc_detail::readSource(input, bytes)) fail(0, "source read failed");
     std::istringstream stream(bytes);
     std::string line;
     bool symbols = false;

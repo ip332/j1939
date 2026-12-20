@@ -1,12 +1,12 @@
 // Strict model-v1 parsing and deterministic host export. Uses the same Message,
 // Signal and VAL_ model as the target code generators; no Quarry dependencies.
 #include "dbc_parser.h"
+#include "dbc_source.h"
 
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
-#include <iterator>
 #include <limits>
 #include <locale>
 #include <regex>
@@ -79,8 +79,8 @@ bool DbcParser::parseModelFile(const std::string &path) {
         std::cerr << path << ":0: model-v1: cannot open source\n";
         return false;
     }
-    const std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-    if (input.bad()) {
+    std::string bytes;
+    if (!dbc_detail::readSource(input, bytes)) {
         model_failed_ = true;
         std::cerr << path << ":0: model-v1: source read failed\n";
         return false;
