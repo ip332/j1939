@@ -46,11 +46,50 @@ The strict path is part of `DbcParser`, uses the shared `Message`, `Signal` and
 `VAL_` storage, and validates before constructing the existing model. There is no
 second parser or CAN codec in the consumer.
 
+## Select messages or signals before strict validation
+
+Omit `-select` to retain strict whole-file validation. With `-model_path`, repeat
+`-select [source.dbc:]Message[.Signal]` to request a union of exact names.
+For example, export one signal and a multiplexed branch with its switch.
+
+```sh
+dbc_compiler -in tests/dbc/model_v1/single_frame.dbc \
+  -in tests/dbc/model_v1/multiplex.dbc \
+  -select single_frame.dbc:Mixed.Intel -select Mux.Signed \
+  -model_path selected.textproto
+```
+
+Use `-select Mixed` to keep all its signals. Qualify duplicate names with the
+input basename. Input basenames must be unique. Duplicate selections are
+idempotent. Every requested signal must exist even when its whole message
+is also requested. The selected messages still need distinct names and IDs.
+Selection does not change any codec output mode.
+
+The exporter indexes frame and signal ownership, resolves references across
+the file and runs the v1 parser on the selected declarations. It retains
+the original source length, checksum, declaration line numbers and source
+headers. A source with no selected messages contributes no model entry.
+Simple multiplexed branches include the switch and its metadata. Unsupported
+selected dependencies such as extended multiplexing, floating signals and
+signal type references fail. Direct inline signals need no global
+`VAL_TABLE_`. Explicit `VAL_`, SPN and J1939Default records are validated
+for selected targets, including records appearing before their definitions.
+
+Comments, unused value tables, type definitions, attribute definitions and
+attributes outside the v1 contract are excluded. No defaults are inferred.
+The CLI reports skip counts and the first location by declaration kind on
+stderr. These are scope diagnostics, not validation of discarded content.
+Unknown declaration kinds, unclear ownership, unresolved selected references,
+invalid shared headers and ambiguous selections fail before the output is opened.
+The scanner expects a declaration per line, with multiline comments allowed.
+
+C++ callers enable model export and call `parseSelectedModel(paths, selections)`
+once on a fresh parser in place of the individual `parseFile` calls. Then call
+`generateModelOutput` as above.
+
 ## Supported input subset
 
-Every input message must satisfy the subset; selection happens in the consumer.
-There is no option that silently drops unsupported messages. Start with small,
-explicitly curated single-frame fixtures rather than a full vendor DBC.
+All declarations retained for export must satisfy the following rules.
 
 * Printable ASCII source text, LF or CRLF, tabs/spaces between tokens; ASCII DBC
   identifiers `[A-Za-z_][A-Za-z0-9_]*`. Quoted units, enum labels and VERSION text

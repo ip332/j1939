@@ -302,3 +302,130 @@ TEST_F(DbcModelTest, AcceptsRelativeSourceNamesAndRejectsAnUnparsedSession) {
     ASSERT_TRUE(parser.parseFile(path.substr(path.find_last_of('/')+1)));
     EXPECT_TRUE(parser.generateModelOutput(out,error))<<error;
 }
+
+
+TEST_F(DbcModelTest, SelectsSignalsWithOriginalLocationsAndScopedAttributes) {
+    const auto path = file("VERSION \"demo\"\nNS_ :\n CM_\nBS_:\nBU_: ECU Receiver\n"
+        "CM_ \"ignored\nBO_ 100 Sample: 8 ECU\nend\";\n\n" + bo + sg +
+        " SG_ Bad : unsupported\nBO_ 0 Other : 8 ECU\n"
+        "VAL_TABLE_ ignored\nBA_DEF_ ignored\nBA_DEF_DEF_ ignored\n"
+        "SGTYPE_ ignored\nSGTYPE_VAL_ ignored\nSIGTYPE_VALTYPE_ ignored\n"
+        "BA_ \"Vendor\" ignored\nVAL_ 0 Other invalid\n"
+        "SIG_VALTYPE_ 100 Bad : 1;\nSG_MUL_VAL_ 100 Bad invalid\n"
+        "SIG_TYPE_REF_ 100 Bad invalid\nBA_ \"SPN\" SG_ 100 S 7;\n"
+        "BA_ \"J1939Default\" BO_ 100 0;\nVAL_ 100 S 1 \"on\" ;\n");
+    const auto other = file(bo + sg);
+    const auto name = path.substr(path.find_last_of('/') + 1);
+    DbcParser parser;
+    parser.setModelExportMode();
+    ASSERT_TRUE(parser.parseSelectedModel({other, path}, {name + ":Sample.S"}));
+    std::ostringstream out;
+    std::string error;
+    ASSERT_TRUE(parser.generateModelOutput(out, error)) << error;
+    EXPECT_NE(out.str().find("line: 11"), std::string::npos);
+    EXPECT_NE(out.str().find("spn: 7"), std::string::npos);
+    EXPECT_EQ(out.str().find("Bad"), std::string::npos);
+    EXPECT_EQ(out.str().find("Other"), std::string::npos);
+}
+
+TEST_F(DbcModelTest, ProjectsMuxDependenciesAndWholeMessages) {
+    const auto path = std::string(DBC_FOLDER) + "model_v1/multiplex.dbc";
+    for (const std::string selector : {"Mux.Signed", "Mux.Switch", "Mux"}) {
+        DbcParser parser;
+        parser.setModelExportMode();
+        ASSERT_TRUE(parser.parseSelectedModel({path, file(bo + sg)}, {selector, "Sample"}));
+        std::ostringstream out;
+        std::string error;
+        ASSERT_TRUE(parser.generateModelOutput(out, error)) << error;
+        EXPECT_NE(out.str().find("Switch"), std::string::npos);
+        EXPECT_NE(out.str().find("Sample"), std::string::npos);
+        EXPECT_EQ(out.str().find("\"Unsigned\"") != std::string::npos, selector == "Mux");
+        EXPECT_EQ(out.str().find("\"Signed\"") != std::string::npos, selector != "Mux.Switch");
+    }
+}
+
+TEST_F(DbcModelTest, RejectsUnresolvedSelectionScopeAndInvalidDependencies) {
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"CM_ broken", "CM_ boundary"}, {"CM_ \"open", "unterminated"},
+        {"BO_ 1", "BO_ owner"}, {"NS_ :\n\nBO_ 1", "BO_ owner"},
+        {"BO_ x Bad:", "BO_ owner"}, {"BO_ 1 1Bad:", "BO_ owner"},
+        {"SG_ S :", "SG_ owner"}, {bo + "SG_ 1Bad :", "SG_ owner"},
+        {"BA_ x", "attribute name"}, {"BA_ xx", "attribute name"},
+        {"BA_ \"open", "attribute name"}, {"BA_ \"a\"b\"", "malformed attribute"},
+        {"UNKNOWN", "determine scope"}, {bo + bo, "ambiguous message"},
+        {bo + sg + "BO_ 0100 Other: 8 ECU", "ambiguous CAN ID"},
+        {bo, "missing signal"}, {bo + " SG_ S m1M : invalid", "nested mux"},
+        {bo + sg + "VAL_", "target"}, {bo + sg + "VAL_ x", "target"},
+        {bo + sg + "BA_ \"SPN\" BU_ 100", "target"},
+        {bo + sg + "VAL_ 100", "unresolved"}, {bo + sg + "VAL_ 100 Missing", "unresolved"},
+        {bo + sg + "SIG_VALTYPE_ 100 S : 1;", "unsupported selected dependency"},
+        {bo + " SG_ S : invalid", ":2:"}
+    };
+    for (const auto &item : cases) {
+        SCOPED_TRACE(item.first);
+        DbcParser parser;
+        parser.setModelExportMode();
+        testing::internal::CaptureStderr();
+        const bool ok = parser.parseSelectedModel({file(item.first)}, {"Sample.S"});
+        const auto diagnostic = testing::internal::GetCapturedStderr();
+        EXPECT_FALSE(ok);
+        EXPECT_NE(diagnostic.find(item.second), std::string::npos) << diagnostic;
+        EXPECT_FALSE(parser.parseSelectedModel({}, {"Sample"}));
+    }
+}
+
+TEST_F(DbcModelTest, RejectsInvalidSelectionSessionsAndSelectors) {
+    const auto path = file(bo + sg);
+    DbcParser legacy;
+    EXPECT_FALSE(legacy.parseSelectedModel({path}, {"Sample"}));
+    DbcParser used;
+    used.setModelExportMode();
+    ASSERT_TRUE(used.parseFile(path));
+    EXPECT_FALSE(used.parseSelectedModel({path}, {"Sample"}));
+    for (const auto &selectors :
+         std::vector<std::vector<std::string>>{{}, {"Sample."}, {"Unknown"}, {"missing.dbc:Sample"}}) {
+        DbcParser parser;
+        parser.setModelExportMode();
+        EXPECT_FALSE(parser.parseSelectedModel({path}, selectors));
+    }
+    DbcParser duplicate, missing;
+    duplicate.setModelExportMode();
+    missing.setModelExportMode();
+    EXPECT_FALSE(duplicate.parseSelectedModel({path, path}, {"Sample"}));
+    EXPECT_FALSE(missing.parseSelectedModel({path + ".missing"}, {"Sample"}));
+}
+
+TEST_F(DbcModelTest, RejectsReadableSourcesWithInvalidLogicalNames) {
+    const auto path = file(bo + sg);
+    const auto invalid = path + " invalid.dbc";
+    ASSERT_EQ(std::rename(path.c_str(), invalid.c_str()), 0);
+    paths.back() = invalid;
+    DbcParser parser;
+    parser.setModelExportMode();
+    testing::internal::CaptureStderr();
+    EXPECT_FALSE(parser.parseFile(invalid));
+    EXPECT_NE(testing::internal::GetCapturedStderr().find("source basename"), std::string::npos);
+}
+
+TEST_F(DbcModelTest, RejectsDirectoryReadsInBothImportPaths) {
+    // On Linux a directory opens successfully but fails on the first read.
+    for (bool selected : {false, true}) {
+        DbcParser parser;
+        parser.setModelExportMode();
+        testing::internal::CaptureStderr();
+        EXPECT_FALSE(selected ? parser.parseSelectedModel({"."}, {"Sample"}) : parser.parseFile("."));
+        EXPECT_NE(testing::internal::GetCapturedStderr().find("source read failed"), std::string::npos);
+        EXPECT_FALSE(parser.parseFile(file(bo + sg)));
+    }
+}
+
+TEST_F(DbcModelTest, PreservesSelectionsAcrossReadBoundaries) {
+    const auto path = file(std::string(8191, '\n') + bo + sg);
+    DbcParser parser;
+    parser.setModelExportMode();
+    ASSERT_TRUE(parser.parseSelectedModel({path}, {"Sample.S"}));
+    std::ostringstream out;
+    std::string error;
+    ASSERT_TRUE(parser.generateModelOutput(out, error)) << error;
+    EXPECT_NE(out.str().find("line: 8193"), std::string::npos);
+}
