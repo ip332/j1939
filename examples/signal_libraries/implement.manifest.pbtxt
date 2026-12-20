@@ -1,0 +1,7 @@
+library: "implement"
+revision: "1.0.0"
+protocol: "isobus"
+source_revision: "fixture-1"
+license: "MIT"
+attribution: "Synthetic example"
+status: synthetic

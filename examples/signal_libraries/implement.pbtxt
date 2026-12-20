@@ -1,0 +1,50 @@
+messages {
+  key: "Implement"
+  route {
+    bus: "can0"
+    id: 418119937
+    extended: true
+    bytes: 8
+  }
+  signals {
+    key: "Mode"
+    start: 0
+    width: 8
+    order: little
+    conversion {
+      signed: false
+      scale: "1"
+      offset: "0"
+      unit: ""
+      enums {
+        raw: 0
+        label: "idle"
+      }
+      enums {
+        raw: 1
+        label: "work"
+      }
+    }
+  }
+  signals {
+    key: "Rate"
+    start: 8
+    width: 16
+    order: little
+    conversion {
+      signed: false
+      scale: "0.01"
+      offset: "0"
+      unit: "kg/s"
+      ddi: 900
+      quality {
+        raw: 65535
+        label: unavailable
+      }
+    }
+    when {
+      key: "Mode"
+      value: 1
+    }
+  }
+}

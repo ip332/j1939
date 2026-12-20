@@ -1,0 +1,51 @@
+format: "common-signal-model"
+version: 1
+manifest {
+  library: "engine"
+  revision: "1.0.0"
+  protocol: "can"
+  source_revision: "fixture-1"
+  license: "MIT"
+  attribution: "Synthetic example"
+  status: synthetic
+}
+definitions {
+  messages {
+    key: "EngineData"
+    route {
+      bus: "can0"
+      id: 291
+      extended: false
+      bytes: 4
+    }
+    signals {
+      key: "RPM"
+      start: 0
+      width: 16
+      order: little
+      conversion {
+        signed: false
+        scale: "0.125"
+        offset: "0"
+        unit: "rpm"
+        minimum: "0"
+        maximum: "8191.875"
+      }
+    }
+    signals {
+      key: "Torque"
+      start: 16
+      width: 12
+      order: little
+      conversion {
+        signed: true
+        scale: "0.5"
+        offset: "0"
+        unit: "Nm"
+        minimum: "-1024"
+        maximum: "1023.5"
+      }
+    }
+  }
+}
+sha256: "6e7a22e805ed1a43cee3b137179ac09ac96af1173e88a6b6a4693dd5ea8a111a"

@@ -1,0 +1,7 @@
+library: "engine"
+revision: "1.0.0"
+protocol: "can"
+source_revision: "fixture-1"
+license: "MIT"
+attribution: "Synthetic example"
+status: synthetic

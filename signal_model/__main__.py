@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 import subprocess
 import sys
-from . import build, compose, encode, load, read, require, select
+from . import build, compose, encode, load, pb, read, require, select
 from .importers import dbc_export, import_dbc
 
 
@@ -40,31 +40,27 @@ def main():
     consume.add_argument("--out", type=Path)
     args = parser.parse_args()
     if args.action == "build":
-        manifest = read(args.manifest)
-        diagnostics = {}
+        manifest = read(args.manifest, pb.Manifest)
         require(bool(args.arxml) == bool(args.profile), "--arxml and --profile must be paired")
         if args.arxml:
             from .arxml import import_arxml
-            messages = import_arxml(args.arxml, read(args.profile), args.bus)
+            definitions = import_arxml(args.arxml, read(args.profile, pb.ArxmlProfile), args.bus)
         elif args.definitions:
-            doc = read(args.definitions)
-            require(set(doc) <= {"messages", "diagnostics"}, "unexpected definition keys")
-            messages = doc["messages"]
-            diagnostics = doc.get("diagnostics", {})
+            definitions = read(args.definitions, pb.Definitions)
         else:
             require(args.proto, "DBC input requires --proto schema/dbc_model_v1.proto")
             if args.dbc:
-                messages = import_dbc(args.dbc, args.exporter, args.proto, args.bus)
+                definitions = import_dbc(args.dbc, args.exporter, args.proto, args.bus)
             else:
-                messages = dbc_export(args.textproto, args.proto, args.bus)
-        emit(args.out, build(manifest, messages, diagnostics))
+                definitions = dbc_export(args.textproto, args.proto, args.bus)
+        emit(args.out, build(manifest, definitions))
     else:
         libraries = compose(load(path) for path in args.libraries)
         if args.action == "select":
             emit(args.out, select(libraries, args.select))
             return
         for name, lib in sorted(libraries.items()):
-            print(name, lib["manifest"]["revision"], lib["sha256"])
+            print(name, lib.manifest.revision, lib.sha256)
 
 
 if __name__ == "__main__":

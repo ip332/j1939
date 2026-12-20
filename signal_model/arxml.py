@@ -1,7 +1,7 @@
 """Single-file AUTOSAR 4 CAN layout importer with explicit, reviewed signal metadata."""
 
 from xml.etree import ElementTree
-from . import require, check_fields, unique
+from . import pb, require, unique
 
 
 def import_arxml(path, profile, bus):
@@ -40,7 +40,9 @@ def import_arxml(path, profile, bus):
         require(ref in objects and objects[ref].tag == kind, f"unresolved {kind} {ref}")
         return objects[ref]
 
-    messages = {}
+    profile = unique((s.ref, s.conversion) for s in profile.signals)
+    definitions = pb.Definitions()
+    messages = set()
     used = set()
     for trigger in root.iter("CAN-FRAME-TRIGGERING"):
         frame = resolve(trigger, "FRAME-REF", "CAN-FRAME")
@@ -55,22 +57,24 @@ def import_arxml(path, profile, bus):
                 f"{name}: require one unswapped PDU at bit zero")
         pdu = resolve(mappings[0], "PDU-REF", "I-SIGNAL-I-PDU")
         require(int(text(pdu, "LENGTH")) == length, f"{name}: PDU length mismatch")
-        signals = {}
+        messages.add(name)
+        msg = definitions.messages.add(key=name)
+        msg.provenance.source = path.name
+        msg.route.CopyFrom(pb.Route(bus=bus, id=int(text(trigger, "IDENTIFIER"), 0),
+                                    extended=mode == "EXTENDED", bytes=length))
+        signals = set()
         for mapping in pdu.findall("I-SIGNAL-TO-PDU-MAPPINGS/I-SIGNAL-TO-I-PDU-MAPPING"):
             ref = text(mapping, "I-SIGNAL-REF")
             signal = resolve(mapping, "I-SIGNAL-REF", "I-SIGNAL")
             field = text(signal, "SHORT-NAME")
             require(field not in signals and ref in profile, f"missing profile or duplicate {ref}")
-            meta = profile[ref]
-            check_fields(meta, "signed scale offset unit", "minimum maximum quality enums spn ddi", ref)
             order = text(mapping, "PACKING-BYTE-ORDER")
             require(order == "MOST-SIGNIFICANT-BYTE-LAST", f"{ref}: only little-endian supported")
-            signals[field] = dict(meta, start=int(text(mapping, "START-POSITION")),
-                                  width=int(text(signal, "LENGTH")), order="little",
-                                  provenance={"ref": ref})
+            signals.add(field)
+            s = msg.signals.add(key=field, start=int(text(mapping, "START-POSITION")),
+                                width=int(text(signal, "LENGTH")), order=pb.Signal.little,
+                                conversion=profile[ref])
+            s.provenance.ref = ref
             used.add(ref)
-        messages[name] = dict(signals=signals, provenance={"source": path.name},
-                              route=dict(bus=bus, id=int(text(trigger, "IDENTIFIER"), 0),
-                                         extended=mode == "EXTENDED", bytes=length))
     require(used == profile.keys(), "unused entries in ARXML profile")
-    return messages
+    return definitions

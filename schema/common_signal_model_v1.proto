@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: MIT
+syntax = "proto2";
+package j1939.signal.v1;
+
+// Stable keys are unique within their parent. Repeated entries preserve duplicates
+// on input so a validator can reject collisions instead of silently overwriting.
+message Manifest {
+  required string library = 1;
+  required string revision = 2;
+  required string protocol = 3;
+  required string source_revision = 4;
+  required string license = 5;
+  required string attribution = 6;
+  enum Status { synthetic = 0; unverified = 1; verified = 2; }
+  required Status status = 7;
+}
+
+message Route {
+  required string bus = 1;
+  required uint32 id = 2;
+  required bool extended = 3;
+  required uint32 bytes = 4;
+}
+
+message Provenance {
+  optional string source = 1;
+  optional uint64 line = 2;
+  optional string fnv1a64 = 3;
+  optional uint64 byte_length = 4;
+  optional string transmitter = 5;
+  optional uint32 source_address = 6;
+  optional uint32 spn = 7;
+  optional bool j1939_default = 8;
+  repeated string receivers = 9;
+  optional bool switch = 10;
+  optional string ref = 11;
+}
+
+message Label {
+  required uint64 raw = 1;
+  required string label = 2;
+}
+message Quality {
+  required uint64 raw = 1;
+  enum State { valid = 0; unavailable = 1; error = 2; RESERVED = 3; }
+  required State label = 2;
+}
+message Condition {
+  required string key = 1;
+  required uint64 value = 2;
+}
+
+// Exact decimal strings avoid rounding during interchange.
+message Conversion {
+  required bool signed = 1;
+  required string scale = 2;
+  required string offset = 3;
+  required string unit = 4;
+  optional string minimum = 5;
+  optional string maximum = 6;
+  optional uint32 spn = 7;
+  optional uint32 ddi = 8;
+  repeated Label enums = 9;
+  repeated Quality quality = 10;
+}
+message Signal {
+  required string key = 1;
+  required uint32 start = 2;
+  required uint32 width = 3;
+  enum Order { little = 0; motorola = 1; }
+  required Order order = 4;
+  required Conversion conversion = 5;
+  optional Condition when = 6;
+  optional Provenance provenance = 7;
+}
+message Message {
+  required string key = 1;
+  required Route route = 2;
+  repeated Signal signals = 3;
+  optional uint32 pgn = 4;
+  optional Provenance provenance = 5;
+}
+message Diagnostic {
+  required string target = 1; // Message or Message.Signal
+  required string reason = 2;
+}
+message Definitions {
+  repeated Message messages = 1;
+  repeated Diagnostic diagnostics = 2;
+}
+message Library {
+  required string format = 1;
+  required uint32 version = 2;
+  required Manifest manifest = 3;
+  required Definitions definitions = 4;
+  optional string sha256 = 5; // Omitted only while computing the content digest.
+}
+message Selection {
+  message Entry {
+    required Manifest library = 1;
+    required string sha256 = 2;
+    required Message message = 3; // Includes required multiplex switches.
+    repeated string requested = 4;
+  }
+  repeated Entry entries = 1;
+}
+message ArxmlProfile {
+  message Entry {
+    required string ref = 1;
+    required Conversion conversion = 2;
+  }
+  repeated Entry signals = 1;
+}

@@ -1,9 +1,0 @@
-{
-  "library": "engine",
-  "protocol": "can",
-  "revision": "1.0.0",
-  "source_revision": "fixture-1",
-  "status": "synthetic",
-  "license": "MIT",
-  "attribution": "Synthetic example"
-}
